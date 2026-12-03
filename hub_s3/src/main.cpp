@@ -1,16 +1,50 @@
 #include <Arduino.h>
+#include <WiFi.h>
+#include <PubSubClient.h>
+#include <DHT.h>
+#include "secrets.h"  // WIFI_SSID, WIFI_PASS, COREIOT_TOKEN (not in Git)
 
-#define RGB_PIN 48  // onboard RGB; some S3 boards use 38
+#define DHT_PIN 4
+
+DHT dht(DHT_PIN, DHT11);
+WiFiClient net;
+PubSubClient mqtt(net);
+
+void connectMqtt() {
+  Serial.print("Connecting to CoreIOT... ");
+  // The device token is the MQTT user name; there is no password
+  if (mqtt.connect("hub_s3", COREIOT_TOKEN, nullptr)) Serial.println("ok");
+  else Serial.printf("failed, state=%d\n", mqtt.state());
+}
 
 void setup() {
   Serial.begin(115200);
+  dht.begin();
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  mqtt.setServer("app.coreiot.io", 1883);
 }
 
 void loop() {
-  static bool on = false;
-  on = !on;
-  neopixelWrite(RGB_PIN, 0, on ? 20 : 0, 0);
-  // PSRAM about 8 MB and flash 16 MB confirms the N16R8 settings
-  Serial.printf("hub alive | flash=%u PSRAM=%u\n", ESP.getFlashChipSize(), ESP.getPsramSize());
-  delay(1000);
+  static uint32_t last = 0;
+  mqtt.loop();
+  if (millis() - last < 5000) return;
+  last = millis();
+
+  if (WiFi.status() != WL_CONNECTED) {
+    Serial.printf("Waiting for Wi-Fi... status=%d\n", WiFi.status());
+    return;
+  }
+  if (!mqtt.connected()) connectMqtt();
+
+  float t = dht.readTemperature();
+  float h = dht.readHumidity();
+  if (isnan(t) || isnan(h)) {  // never send a fake reading to the cloud
+    Serial.println("DHT11 read failed, check wiring");
+    return;
+  }
+  char json[64];
+  snprintf(json, sizeof json, "{\"temperature\":%.1f,\"humidity\":%.0f}", t, h);
+  bool sent = mqtt.connected() && mqtt.publish("v1/devices/me/telemetry", json);
+  Serial.printf("%s %s\n", json, sent ? "sent" : "NOT sent");
 }
