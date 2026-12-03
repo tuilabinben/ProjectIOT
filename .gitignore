@@ -1,0 +1,5 @@
+.pio/
+.vscode/
+secrets.h
+__pycache__/
+*.db
