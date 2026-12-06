@@ -6,7 +6,7 @@
 #include "packet.h"
 
 // Copy the "hub MAC" line that the hub prints at startup
-uint8_t HUB_MAC[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+uint8_t HUB_MAC[6] = {0x7C, 0xE8, 0xB1, 0xA3, 0x04, 0x78};
 
 #define LED_PIN   2
 #define SOIL_PIN  34  // both are ADC1: ADC2 does not work with the radio on
@@ -79,7 +79,9 @@ void loop() {
   Serial.printf("#%u soil=%d%% (raw %d) water=%d%% (raw %d)\n",
                 p.seq, p.soil, soilRaw, p.water, waterRaw);
   bool ok = sendToHub(p);
-  if (!ok) Serial.println("hub did not answer on any channel");
+  if (!ok)
+    Serial.printf("hub did not answer on any channel | sending to %02X:%02X:%02X:%02X:%02X:%02X\n",
+                  HUB_MAC[0], HUB_MAC[1], HUB_MAC[2], HUB_MAC[3], HUB_MAC[4], HUB_MAC[5]);
   digitalWrite(LED_PIN, ok);  // LED on = last reading reached the hub
   delay(5000);
 }

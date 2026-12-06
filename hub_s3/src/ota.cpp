@@ -26,7 +26,7 @@ static void report(const char *state, const char *error = "") {
 }
 
 // CoreIOT sends the firmware info either flat (a change) or under "shared" (our request)
-static void onMessage(char *topic, byte *payload, unsigned int length) {
+void otaOnMessage(char *topic, byte *payload, unsigned int length) {
   JsonDocument doc;
   if (deserializeJson(doc, (const char *)payload, length)) return;
   JsonVariant info = doc.as<JsonVariant>();
@@ -64,7 +64,6 @@ void otaBegin(PubSubClient &mqtt) {
   assert(needsUpdate(FW_TITLE, "other") && !needsUpdate(FW_TITLE, FW_VERSION) && !needsUpdate("node", "other"));
   client = &mqtt;
   mqtt.setBufferSize(512);
-  mqtt.setCallback(onMessage);
 }
 
 void otaOnConnect() {

@@ -30,7 +30,12 @@ void nodeLinkBegin() {
 }
 
 void nodeLinkLoop(PubSubClient &mqtt) {
-  static uint32_t lastSeq = 0, received = 0, lost = 0;
+  static uint32_t lastSeq = 0, received = 0, lost = 0, lastInfo = 0;
+  if (millis() - lastInfo > 10000) {  // so the MAC is visible without catching the startup
+    lastInfo = millis();
+    Serial.printf("hub MAC %s | channel %d | node packets so far: %u\n",
+                  WiFi.macAddress().c_str(), WiFi.channel(), received);
+  }
   portENTER_CRITICAL(&mux);
   NodePacket p = latest;
   bool isNew = fresh;

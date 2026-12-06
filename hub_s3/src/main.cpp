@@ -4,13 +4,21 @@
 #include <DHT.h>
 #include "ota.h"
 #include "node_link.h"
+#include "actuators.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASS, COREIOT_TOKEN (not in Git)
 
 #define DHT_PIN 4
+#define RPC_PREFIX "v1/devices/me/rpc/request/"
 
 DHT dht(DHT_PIN, DHT11);
 WiFiClient net;
 PubSubClient mqtt(net);
+
+// One MQTT callback only: remote commands go to the outputs, everything else is firmware info
+void onMqtt(char *topic, byte *payload, unsigned int length) {
+  if (!strncmp(topic, RPC_PREFIX, strlen(RPC_PREFIX))) actuatorsOnMessage(topic, payload, length);
+  else otaOnMessage(topic, payload, length);
+}
 
 void connectMqtt() {
   Serial.print("Connecting to CoreIOT... ");
@@ -18,6 +26,7 @@ void connectMqtt() {
   if (mqtt.connect("hub_s3", COREIOT_TOKEN, nullptr)) {
     Serial.println("ok");
     otaOnConnect();
+    actuatorsOnConnect();
   } else Serial.printf("failed, state=%d\n", mqtt.state());
 }
 
@@ -29,6 +38,8 @@ void setup() {
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   mqtt.setServer("app.coreiot.io", 1883);
   otaBegin(mqtt);
+  actuatorsBegin(mqtt);
+  mqtt.setCallback(onMqtt);
 }
 
 void loop() {
