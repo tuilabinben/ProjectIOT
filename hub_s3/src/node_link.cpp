@@ -9,6 +9,17 @@ static const uint8_t NODE_MAC[6] = {0x8C, 0x94, 0xDF, 0x47, 0x74, 0x90};
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static NodePacket latest;
 static bool fresh = false;
+static bool valveWanted = false;  // closed after every hub reboot; the next node reading corrects the node
+
+static void sendValve() {
+  HubCommand c = {COMMAND_MAGIC, valveWanted};
+  esp_now_send(NODE_MAC, (const uint8_t *)&c, sizeof c);
+}
+
+void nodeLinkSetValve(bool open) {
+  valveWanted = open;
+  sendValve();
+}
 
 // Runs in the Wi-Fi task: only check and copy here
 static void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
@@ -25,8 +36,14 @@ static void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int 
 void nodeLinkBegin() {
   WiFi.setSleep(false);  // with power saving on, the hub misses ESP-NOW messages
   Serial.println("hub MAC " + WiFi.macAddress());
-  if (esp_now_init() != ESP_OK) Serial.println("ESP-NOW init failed");
-  else esp_now_register_recv_cb(onReceive);
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("ESP-NOW init failed");
+    return;
+  }
+  esp_now_register_recv_cb(onReceive);
+  esp_now_peer_info_t peer = {};  // channel 0 = whatever channel the hub's Wi-Fi is on
+  memcpy(peer.peer_addr, NODE_MAC, 6);
+  if (esp_now_add_peer(&peer) != ESP_OK) Serial.println("add node peer failed");
 }
 
 void nodeLinkLoop(PubSubClient &mqtt) {
@@ -46,6 +63,7 @@ void nodeLinkLoop(PubSubClient &mqtt) {
   if (p.seq > lastSeq && lastSeq) lost += p.seq - lastSeq - 1;  // a smaller seq means the node rebooted
   lastSeq = p.seq;
   received++;
+  if ((p.valve == 1) != valveWanted) sendValve();  // the first command was lost, or the hub rebooted
 
   // Leave invalid sensors out instead of sending fake values
   char json[128];

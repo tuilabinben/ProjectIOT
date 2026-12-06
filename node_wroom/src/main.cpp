@@ -11,6 +11,10 @@ uint8_t HUB_MAC[6] = {0x7C, 0xE8, 0xB1, 0xA3, 0x04, 0x78};
 #define LED_PIN   2
 #define SOIL_PIN  34  // both are ADC1: ADC2 does not work with the radio on
 #define WATER_PIN 32
+#define SERVO_PIN 13  // the watering valve, on the same side as 5V; power the servo from this board's 5V and share GND
+#define VALVE_CLOSED_US 600    // SG90 pulse widths: about 500 us = 0 deg, 2400 us = 180 deg
+#define VALVE_OPEN_US   1500   // about 90 deg
+#define HUB_LOST_MS 60000      // shortcut: closes only on silence; add a maximum open time if the pump can run dry
 
 // Calibration: put your own raw values here (the serial log prints them)
 #define SOIL_DRY    3000   // probe in air
@@ -18,6 +22,22 @@ uint8_t HUB_MAC[6] = {0x7C, 0xE8, 0xB1, 0xA3, 0x04, 0x78};
 #define WATER_FULL  1800   // water sensor fully dipped
 
 volatile int sendResult = -1;  // -1 waiting, 0 failed, 1 acknowledged
+volatile bool valveOpen = false;
+
+// 50 Hz signal whose pulse width sets the angle: 14-bit duty = us * 16384 / 20000
+void setValve(bool open) {
+  valveOpen = open;
+  ledcWrite(SERVO_PIN, (open ? VALVE_OPEN_US : VALVE_CLOSED_US) * 16384UL / 20000UL);
+  Serial.printf("valve %s\n", open ? "open" : "closed");
+}
+
+// Runs in the Wi-Fi task: only the hub's command is accepted
+void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  if (memcmp(info->src_addr, HUB_MAC, 6) != 0 || len != sizeof(HubCommand)) return;
+  HubCommand c;
+  memcpy(&c, data, sizeof c);
+  if (c.magic == COMMAND_MAGIC) setValve(c.valveOpen);
+}
 
 void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
   sendResult = status == ESP_NOW_SEND_SUCCESS;
@@ -63,6 +83,9 @@ void setup() {
     ESP.restart();
   }
   esp_now_register_send_cb(onSent);
+  esp_now_register_recv_cb(onReceive);
+  ledcAttach(SERVO_PIN, 50, 14);
+  setValve(false);  // safe state after every reboot
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, HUB_MAC, 6);
   if (esp_now_add_peer(&peer) != ESP_OK) Serial.println("add peer failed: set HUB_MAC");
@@ -76,9 +99,13 @@ void loop() {
   p.seq = ++seq;
   p.soil = (soilRaw < 300 || soilRaw > 3900) ? -1 : percent(soilRaw, SOIL_DRY, SOIL_WET);
   p.water = percent(waterRaw, 0, WATER_FULL);
+  p.valve = valveOpen;
   Serial.printf("#%u soil=%d%% (raw %d) water=%d%% (raw %d)\n",
                 p.seq, p.soil, soilRaw, p.water, waterRaw);
   bool ok = sendToHub(p);
+  static uint32_t lastHubOk = 0;
+  if (ok) lastHubOk = millis();
+  else if (valveOpen && millis() - lastHubOk > HUB_LOST_MS) setValve(false);  // never leave the valve open with nobody in control
   if (!ok)
     Serial.printf("hub did not answer on any channel | sending to %02X:%02X:%02X:%02X:%02X:%02X\n",
                   HUB_MAC[0], HUB_MAC[1], HUB_MAC[2], HUB_MAC[3], HUB_MAC[4], HUB_MAC[5]);
