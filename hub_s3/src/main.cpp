@@ -2,6 +2,8 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <DHT.h>
+#include "ota.h"
+#include "node_link.h"
 #include "secrets.h"  // WIFI_SSID, WIFI_PASS, COREIOT_TOKEN (not in Git)
 
 #define DHT_PIN 4
@@ -13,21 +15,27 @@ PubSubClient mqtt(net);
 void connectMqtt() {
   Serial.print("Connecting to CoreIOT... ");
   // The device token is the MQTT user name; there is no password
-  if (mqtt.connect("hub_s3", COREIOT_TOKEN, nullptr)) Serial.println("ok");
-  else Serial.printf("failed, state=%d\n", mqtt.state());
+  if (mqtt.connect("hub_s3", COREIOT_TOKEN, nullptr)) {
+    Serial.println("ok");
+    otaOnConnect();
+  } else Serial.printf("failed, state=%d\n", mqtt.state());
 }
 
 void setup() {
   Serial.begin(115200);
   dht.begin();
   WiFi.mode(WIFI_STA);
+  nodeLinkBegin();
   WiFi.begin(WIFI_SSID, WIFI_PASS);
   mqtt.setServer("app.coreiot.io", 1883);
+  otaBegin(mqtt);
 }
 
 void loop() {
   static uint32_t last = 0;
   mqtt.loop();
+  otaLoop();
+  nodeLinkLoop(mqtt);
   if (millis() - last < 5000) return;
   last = millis();
 
@@ -46,5 +54,5 @@ void loop() {
   char json[64];
   snprintf(json, sizeof json, "{\"temperature\":%.1f,\"humidity\":%.0f}", t, h);
   bool sent = mqtt.connected() && mqtt.publish("v1/devices/me/telemetry", json);
-  Serial.printf("%s %s\n", json, sent ? "sent" : "NOT sent");
+  Serial.printf("v" FW_VERSION " %s %s\n", json, sent ? "sent" : "NOT sent");
 }

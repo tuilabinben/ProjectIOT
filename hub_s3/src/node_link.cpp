@@ -1,0 +1,52 @@
+#include <Arduino.h>
+#include <WiFi.h>
+#include <esp_now.h>
+#include "node_link.h"
+#include "packet.h"
+
+static const uint8_t NODE_MAC[6] = {0x8C, 0x94, 0xDF, 0x47, 0x74, 0x90};
+
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+static NodePacket latest;
+static bool fresh = false;
+
+// Runs in the Wi-Fi task: only check and copy here
+static void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  if (memcmp(info->src_addr, NODE_MAC, 6) != 0 || len != sizeof(NodePacket)) return;
+  NodePacket p;
+  memcpy(&p, data, sizeof p);
+  if (p.magic != PACKET_MAGIC) return;
+  portENTER_CRITICAL(&mux);
+  latest = p;
+  fresh = true;
+  portEXIT_CRITICAL(&mux);
+}
+
+void nodeLinkBegin() {
+  WiFi.setSleep(false);  // with power saving on, the hub misses ESP-NOW messages
+  Serial.println("hub MAC " + WiFi.macAddress());
+  if (esp_now_init() != ESP_OK) Serial.println("ESP-NOW init failed");
+  else esp_now_register_recv_cb(onReceive);
+}
+
+void nodeLinkLoop(PubSubClient &mqtt) {
+  static uint32_t lastSeq = 0, received = 0, lost = 0;
+  portENTER_CRITICAL(&mux);
+  NodePacket p = latest;
+  bool isNew = fresh;
+  fresh = false;
+  portEXIT_CRITICAL(&mux);
+  if (!isNew || p.seq == lastSeq) return;  // same seq = a retry we already have
+
+  if (p.seq > lastSeq && lastSeq) lost += p.seq - lastSeq - 1;  // a smaller seq means the node rebooted
+  lastSeq = p.seq;
+  received++;
+
+  // Leave invalid sensors out instead of sending fake values
+  char json[128];
+  int n = snprintf(json, sizeof json, "{\"water\":%d", p.water);
+  if (p.soil >= 0) n += snprintf(json + n, sizeof json - n, ",\"soil\":%d", p.soil);
+  snprintf(json + n, sizeof json - n, ",\"node_received\":%u,\"node_lost\":%u}", received, lost);
+  bool sent = mqtt.connected() && mqtt.publish("v1/devices/me/telemetry", json);
+  Serial.printf("node #%u %s %s\n", p.seq, json, sent ? "sent" : "NOT sent");
+}

@@ -1,17 +1,85 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_now.h>
+#include <esp_wifi.h>
+#include <assert.h>
+#include "packet.h"
 
-#define LED_PIN 2  // onboard LED on most WROOM dev boards
+// Copy the "hub MAC" line that the hub prints at startup
+uint8_t HUB_MAC[6] = {0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+#define LED_PIN   2
+#define SOIL_PIN  34  // both are ADC1: ADC2 does not work with the radio on
+#define WATER_PIN 32
+
+// Calibration: put your own raw values here (the serial log prints them)
+#define SOIL_DRY    3000   // probe in air
+#define SOIL_WET    1300   // probe in water, up to the printed line
+#define WATER_FULL  1800   // water sensor fully dipped
+
+volatile int sendResult = -1;  // -1 waiting, 0 failed, 1 acknowledged
+
+void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
+  sendResult = status == ESP_NOW_SEND_SUCCESS;
+}
+
+int readRaw(int pin) {
+  uint32_t sum = 0;
+  for (int i = 0; i < 16; i++) sum += analogRead(pin);
+  return sum / 16;
+}
+
+int8_t percent(int raw, int zero, int full) {
+  return constrain(map(raw, zero, full, 0, 100), 0, 100);
+}
+
+// The hub sits on the hotspot's channel, which we do not know: try until it acknowledges
+bool sendToHub(const NodePacket &p) {
+  static uint8_t channel = 1;
+  for (int attempt = 0; attempt < 13; attempt++) {
+    esp_wifi_set_channel(channel, WIFI_SECOND_CHAN_NONE);
+    sendResult = -1;
+    if (esp_now_send(HUB_MAC, (const uint8_t *)&p, sizeof p) == ESP_OK) {
+      uint32_t start = millis();
+      while (sendResult < 0 && millis() - start < 100) delay(1);
+      if (sendResult == 1) {
+        Serial.printf("delivered on channel %u\n", channel);
+        return true;
+      }
+    }
+    channel = channel % 13 + 1;
+  }
+  return false;
+}
 
 void setup() {
   Serial.begin(115200);
   pinMode(LED_PIN, OUTPUT);
+  // Self-check of the conversion
+  assert(percent(SOIL_DRY, SOIL_DRY, SOIL_WET) == 0 && percent(SOIL_WET, SOIL_DRY, SOIL_WET) == 100);
   WiFi.mode(WIFI_STA);
+  if (esp_now_init() != ESP_OK) {
+    Serial.println("ESP-NOW init failed");
+    ESP.restart();
+  }
+  esp_now_register_send_cb(onSent);
+  esp_now_peer_info_t peer = {};
+  memcpy(peer.peer_addr, HUB_MAC, 6);
+  if (esp_now_add_peer(&peer) != ESP_OK) Serial.println("add peer failed: set HUB_MAC");
 }
 
 void loop() {
-  digitalWrite(LED_PIN, !digitalRead(LED_PIN));
-  Serial.print("node alive | MAC ");
-  Serial.println(WiFi.macAddress());  // note this down for ESP-NOW
-  delay(1000);
+  static uint32_t seq = 0;
+  int soilRaw = readRaw(SOIL_PIN), waterRaw = readRaw(WATER_PIN);
+  NodePacket p = {};
+  p.magic = PACKET_MAGIC;
+  p.seq = ++seq;
+  p.soil = (soilRaw < 300 || soilRaw > 3900) ? -1 : percent(soilRaw, SOIL_DRY, SOIL_WET);
+  p.water = percent(waterRaw, 0, WATER_FULL);
+  Serial.printf("#%u soil=%d%% (raw %d) water=%d%% (raw %d)\n",
+                p.seq, p.soil, soilRaw, p.water, waterRaw);
+  bool ok = sendToHub(p);
+  if (!ok) Serial.println("hub did not answer on any channel");
+  digitalWrite(LED_PIN, ok);  // LED on = last reading reached the hub
+  delay(5000);
 }
