@@ -67,8 +67,8 @@ void nodeLinkLoop(PubSubClient &mqtt) {
 
   // Leave invalid sensors out instead of sending fake values
   char json[128];
-  int n = snprintf(json, sizeof json, "{\"water\":%d", p.water);
-  if (p.soil >= 0) n += snprintf(json + n, sizeof json - n, ",\"soil\":%d", p.soil);
+  int n = snprintf(json, sizeof json, "{\"water_level\":%d", p.water);
+  if (p.soil >= 0) n += snprintf(json + n, sizeof json - n, ",\"soil_moisture\":%d", p.soil);
   snprintf(json + n, sizeof json - n, ",\"node_received\":%u,\"node_lost\":%u}", received, lost);
   bool sent = mqtt.connected() && mqtt.publish("v1/devices/me/telemetry", json);
   Serial.printf("node #%u %s %s\n", p.seq, json, sent ? "sent" : "NOT sent");

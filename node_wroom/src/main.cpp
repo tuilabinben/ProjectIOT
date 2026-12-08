@@ -11,24 +11,35 @@ uint8_t HUB_MAC[6] = {0x7C, 0xE8, 0xB1, 0xA3, 0x04, 0x78};
 #define LED_PIN   2
 #define SOIL_PIN  34  // both are ADC1: ADC2 does not work with the radio on
 #define WATER_PIN 32
+#define WATER_POWER_PIN 33  // water sensor "+" goes here, not 3V3: powered only while reading, so it does not polarise and drift down
 #define SERVO_PIN 13  // the watering valve, on the same side as 5V; power the servo from this board's 5V and share GND
 #define VALVE_CLOSED_US 600    // SG90 pulse widths: about 500 us = 0 deg, 2400 us = 180 deg
 #define VALVE_OPEN_US   1500   // about 90 deg
+#define SWEEP_MS        600    // while open the servo swings closed <-> open every 0.6 s, so watering is visible
 #define HUB_LOST_MS 60000      // shortcut: closes only on silence; add a maximum open time if the pump can run dry
 
 // Calibration: put your own raw values here (the serial log prints them)
-#define SOIL_DRY    3000   // probe in air
-#define SOIL_WET    1300   // probe in water, up to the printed line
+#define SOIL_DRY    2524   // probe in air
+#define SOIL_WET    968    // probe in water, up to the printed line
 #define WATER_FULL  1800   // water sensor fully dipped
 
 volatile int sendResult = -1;  // -1 waiting, 0 failed, 1 acknowledged
 volatile bool valveOpen = false;
 
-// 50 Hz signal whose pulse width sets the angle: 14-bit duty = us * 16384 / 20000
 void setValve(bool open) {
-  valveOpen = open;
-  ledcWrite(SERVO_PIN, (open ? VALVE_OPEN_US : VALVE_CLOSED_US) * 16384UL / 20000UL);
+  valveOpen = open;  // servoTask moves the servo
   Serial.printf("valve %s\n", open ? "open" : "closed");
+}
+
+// Own task because loop() blocks for seconds: swings while open, rests closed otherwise.
+// 50 Hz signal whose pulse width sets the angle: 14-bit duty = us * 16384 / 20000
+void servoTask(void *) {
+  bool atOpen = false;
+  for (;;) {
+    atOpen = valveOpen && !atOpen;
+    ledcWrite(SERVO_PIN, (atOpen ? VALVE_OPEN_US : VALVE_CLOSED_US) * 16384UL / 20000UL);
+    vTaskDelay(pdMS_TO_TICKS(SWEEP_MS));
+  }
 }
 
 // Runs in the Wi-Fi task: only the hub's command is accepted
@@ -75,6 +86,7 @@ bool sendToHub(const NodePacket &p) {
 void setup() {
   Serial.begin(115200);
   pinMode(LED_PIN, OUTPUT);
+  pinMode(WATER_POWER_PIN, OUTPUT);
   // Self-check of the conversion
   assert(percent(SOIL_DRY, SOIL_DRY, SOIL_WET) == 0 && percent(SOIL_WET, SOIL_DRY, SOIL_WET) == 100);
   WiFi.mode(WIFI_STA);
@@ -86,6 +98,7 @@ void setup() {
   esp_now_register_recv_cb(onReceive);
   ledcAttach(SERVO_PIN, 50, 14);
   setValve(false);  // safe state after every reboot
+  xTaskCreate(servoTask, "servo", 2048, nullptr, 1, nullptr);
   esp_now_peer_info_t peer = {};
   memcpy(peer.peer_addr, HUB_MAC, 6);
   if (esp_now_add_peer(&peer) != ESP_OK) Serial.println("add peer failed: set HUB_MAC");
@@ -93,14 +106,18 @@ void setup() {
 
 void loop() {
   static uint32_t seq = 0;
-  int soilRaw = readRaw(SOIL_PIN), waterRaw = readRaw(WATER_PIN);
+  int soilRaw = readRaw(SOIL_PIN);
+  digitalWrite(WATER_POWER_PIN, HIGH);
+  delay(10);  // let the sensor settle
+  int waterRaw = readRaw(WATER_PIN);
+  digitalWrite(WATER_POWER_PIN, LOW);
   NodePacket p = {};
   p.magic = PACKET_MAGIC;
   p.seq = ++seq;
   p.soil = (soilRaw < 300 || soilRaw > 3900) ? -1 : percent(soilRaw, SOIL_DRY, SOIL_WET);
   p.water = percent(waterRaw, 0, WATER_FULL);
   p.valve = valveOpen;
-  Serial.printf("#%u soil=%d%% (raw %d) water=%d%% (raw %d)\n",
+  Serial.printf("#%lu soil=%d%% (raw %d) water=%d%% (raw %d)\n",
                 p.seq, p.soil, soilRaw, p.water, waterRaw);
   bool ok = sendToHub(p);
   static uint32_t lastHubOk = 0;

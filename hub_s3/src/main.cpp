@@ -17,7 +17,10 @@ PubSubClient mqtt(net);
 // One MQTT callback only: remote commands go to the outputs, everything else is firmware info
 void onMqtt(char *topic, byte *payload, unsigned int length) {
   if (!strncmp(topic, RPC_PREFIX, strlen(RPC_PREFIX))) actuatorsOnMessage(topic, payload, length);
-  else otaOnMessage(topic, payload, length);
+  else {  // shared attributes: firmware info and the switch panel
+    otaOnMessage(topic, payload, length);
+    actuatorsOnAttributes(payload, length);
+  }
 }
 
 void connectMqtt() {

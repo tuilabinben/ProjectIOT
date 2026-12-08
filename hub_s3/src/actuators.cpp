@@ -4,6 +4,7 @@
 #include "node_link.h"
 
 #define BUZZER_PIN 6
+#define BUZZER_DUTY 100  // volume, 0-255 (255 = full); if still too loud, add a 100-220 ohm resistor in series
 
 #define RPC_REQUEST_TOPIC "v1/devices/me/rpc/request/"
 
@@ -17,7 +18,7 @@ static void setValve(bool open) {
 
 static void setBuzzer(bool on) {
   buzzerOn = on;
-  digitalWrite(BUZZER_PIN, on);
+  ledcWrite(BUZZER_PIN, on ? BUZZER_DUTY : 0);
 }
 
 static void publishState() {
@@ -28,7 +29,7 @@ static void publishState() {
 
 void actuatorsBegin(PubSubClient &mqtt) {
   client = &mqtt;
-  pinMode(BUZZER_PIN, OUTPUT);
+  ledcAttach(BUZZER_PIN, 2000, 8);  // 2 kHz PWM: a short duty gives a quieter beep
   // safe state after every reboot
   setBuzzer(false);
   setValve(false);
@@ -36,7 +37,23 @@ void actuatorsBegin(PubSubClient &mqtt) {
 
 void actuatorsOnConnect() {
   client->subscribe("v1/devices/me/rpc/request/+");
+  // The dashboard switch panel keeps its state in shared attributes: get it after every reconnect
+  client->publish("v1/devices/me/attributes/request/2", "{\"sharedKeys\":\"van_a,bom\"}");
   publishState();
+}
+
+static bool truthy(JsonVariant v) { return v.is<bool>() ? v.as<bool>() : v == "true"; }
+
+// Switch panel: van_a = valve, bom ("pump") = buzzer standing in for the pump; arrives flat or under "shared"
+void actuatorsOnAttributes(byte *payload, unsigned int length) {
+  JsonDocument doc;
+  if (deserializeJson(doc, (const char *)payload, length)) return;
+  JsonVariant a = doc["shared"].is<JsonObject>() ? doc["shared"].as<JsonVariant>() : doc.as<JsonVariant>();
+  if (a["van_a"].isNull() && a["bom"].isNull()) return;
+  if (!a["van_a"].isNull()) setValve(truthy(a["van_a"]));
+  if (!a["bom"].isNull()) setBuzzer(truthy(a["bom"]));
+  publishState();
+  Serial.printf("[ATTR] buzzer=%d valve=%d\n", buzzerOn, valveOpen);
 }
 
 // Commands look like {"method":"setValve","params":true}; the answer goes back to the same request id
