@@ -5,7 +5,8 @@
 #include "ota.h"
 #include "node_link.h"
 #include "actuators.h"
-#include "secrets.h"  // WIFI_SSID, WIFI_PASS, COREIOT_TOKEN (not in Git)
+#include "web.h"
+#include "secrets.h"  // COREIOT_TOKEN (not in Git)
 
 #define DHT_PIN 4
 #define RPC_PREFIX "v1/devices/me/rpc/request/"
@@ -36,10 +37,11 @@ void connectMqtt() {
 void setup() {
   Serial.begin(115200);
   dht.begin();
-  WiFi.mode(WIFI_STA);
+  WiFi.mode(WIFI_AP_STA);  // our own network for the web page, plus the router for CoreIOT
   nodeLinkBegin();
-  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  webBegin();
   mqtt.setServer("app.coreiot.io", 1883);
+  mqtt.setSocketTimeout(2);  // without internet, a long connect would freeze the local web page
   otaBegin(mqtt);
   actuatorsBegin(mqtt);
   mqtt.setCallback(onMqtt);
@@ -50,17 +52,22 @@ void loop() {
   mqtt.loop();
   otaLoop();
   nodeLinkLoop(mqtt);
+  webLoop(mqtt.connected());
   if (millis() - last < 5000) return;
   last = millis();
 
-  if (WiFi.status() != WL_CONNECTED) {
-    Serial.printf("Waiting for Wi-Fi... status=%d\n", WiFi.status());
-    return;
-  }
-  if (!mqtt.connected()) connectMqtt();
+  // The sensor is read with or without a router: the local page needs it
+  if (WiFi.status() != WL_CONNECTED) Serial.printf("No router, status=%d (choose one on the SmartGarden page)\n", WiFi.status());
+  else if (!mqtt.connected()) connectMqtt();
 
   float t = dht.readTemperature();
   float h = dht.readHumidity();
+  webSetAir(t, h);
+  static IPAddress shown;  // print the page's address once, and again only if it changes
+  if (WiFi.status() == WL_CONNECTED && WiFi.localIP() != shown) {
+    shown = WiFi.localIP();
+    Serial.printf("web page: http://%s (BOOT button opens the SmartGarden network)\n", shown.toString().c_str());
+  }
   if (isnan(t) || isnan(h)) {  // never send a fake reading to the cloud
     Serial.println("DHT11 read failed, check wiring");
     return;

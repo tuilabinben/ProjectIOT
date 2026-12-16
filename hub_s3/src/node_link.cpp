@@ -10,6 +10,14 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static NodePacket latest;
 static bool fresh = false;
 static bool valveWanted = false;  // closed after every hub reboot; the next node reading corrects the node
+static int lastSoil = -1, lastWater = -1;
+static uint32_t lastNodeAt = 0;
+
+void nodeLinkReadings(int &soil, int &water) {
+  bool alive = lastNodeAt && millis() - lastNodeAt < 30000;  // do not show a silent node's old values
+  soil = alive ? lastSoil : -1;
+  water = alive ? lastWater : -1;
+}
 
 static void sendValve() {
   HubCommand c = {COMMAND_MAGIC, valveWanted};
@@ -47,12 +55,7 @@ void nodeLinkBegin() {
 }
 
 void nodeLinkLoop(PubSubClient &mqtt) {
-  static uint32_t lastSeq = 0, received = 0, lost = 0, lastInfo = 0;
-  if (millis() - lastInfo > 10000) {  // so the MAC is visible without catching the startup
-    lastInfo = millis();
-    Serial.printf("hub MAC %s | channel %d | node packets so far: %u\n",
-                  WiFi.macAddress().c_str(), WiFi.channel(), received);
-  }
+  static uint32_t lastSeq = 0, received = 0, lost = 0;
   portENTER_CRITICAL(&mux);
   NodePacket p = latest;
   bool isNew = fresh;
@@ -63,13 +66,16 @@ void nodeLinkLoop(PubSubClient &mqtt) {
   if (p.seq > lastSeq && lastSeq) lost += p.seq - lastSeq - 1;  // a smaller seq means the node rebooted
   lastSeq = p.seq;
   received++;
+  lastSoil = p.soil;
+  lastWater = p.water;
+  lastNodeAt = millis();
   if ((p.valve == 1) != valveWanted) sendValve();  // the first command was lost, or the hub rebooted
 
   // Leave invalid sensors out instead of sending fake values
   char json[128];
   int n = snprintf(json, sizeof json, "{\"water_level\":%d", p.water);
   if (p.soil >= 0) n += snprintf(json + n, sizeof json - n, ",\"soil_moisture\":%d", p.soil);
-  snprintf(json + n, sizeof json - n, ",\"node_received\":%u,\"node_lost\":%u}", received, lost);
+  snprintf(json + n, sizeof json - n, ",\"node_received\":%lu,\"node_lost\":%lu}", received, lost);
   bool sent = mqtt.connected() && mqtt.publish("v1/devices/me/telemetry", json);
-  Serial.printf("node #%u %s %s\n", p.seq, json, sent ? "sent" : "NOT sent");
+  Serial.printf("node #%lu %s %s\n", p.seq, json, sent ? "sent" : "NOT sent");
 }

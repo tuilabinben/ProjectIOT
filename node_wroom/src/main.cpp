@@ -73,10 +73,7 @@ bool sendToHub(const NodePacket &p) {
     if (esp_now_send(HUB_MAC, (const uint8_t *)&p, sizeof p) == ESP_OK) {
       uint32_t start = millis();
       while (sendResult < 0 && millis() - start < 100) delay(1);
-      if (sendResult == 1) {
-        Serial.printf("delivered on channel %u\n", channel);
-        return true;
-      }
+      if (sendResult == 1) return true;
     }
     channel = channel % 13 + 1;
   }
@@ -123,9 +120,7 @@ void loop() {
   static uint32_t lastHubOk = 0;
   if (ok) lastHubOk = millis();
   else if (valveOpen && millis() - lastHubOk > HUB_LOST_MS) setValve(false);  // never leave the valve open with nobody in control
-  if (!ok)
-    Serial.printf("hub did not answer on any channel | sending to %02X:%02X:%02X:%02X:%02X:%02X\n",
-                  HUB_MAC[0], HUB_MAC[1], HUB_MAC[2], HUB_MAC[3], HUB_MAC[4], HUB_MAC[5]);
+  if (!ok) Serial.println("hub did not answer on any channel");
   digitalWrite(LED_PIN, ok);  // LED on = last reading reached the hub
   delay(5000);
 }

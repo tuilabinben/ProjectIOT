@@ -1,7 +1,8 @@
 {
   "folders": [
     { "path": "hub_s3" },
-    { "path": "node_wroom" }
+    { "path": "node_wroom" },
+    { "path": "gateway" }
   ],
   "extensions": {
     "recommendations": ["platformio.platformio-ide"]

@@ -27,6 +27,16 @@ static void publishState() {
   client->publish("v1/devices/me/telemetry", json);
 }
 
+bool actuatorsValve() { return valveOpen; }
+bool actuatorsBuzzer() { return buzzerOn; }
+
+void actuatorsSet(bool isValve, bool on) {
+  if (isValve) setValve(on);
+  else setBuzzer(on);
+  publishState();  // so CoreIOT sees local changes too (does nothing while offline)
+  Serial.printf("[WEB] buzzer=%d valve=%d\n", buzzerOn, valveOpen);
+}
+
 void actuatorsBegin(PubSubClient &mqtt) {
   client = &mqtt;
   ledcAttach(BUZZER_PIN, 2000, 8);  // 2 kHz PWM: a short duty gives a quieter beep

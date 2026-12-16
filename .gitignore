@@ -3,3 +3,8 @@
 secrets.h
 __pycache__/
 *.db
+
+gateway/config.json
+gateway/readings.csv
+logo.png
+logo.h
