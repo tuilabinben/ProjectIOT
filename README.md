@@ -2,6 +2,8 @@
 
 An IoT plant monitoring and watering system on [CoreIOT](https://app.coreiot.io/), built for the HCMUT Internet of Things course project.
 
+**Demo videos:** [Google Drive folder](https://drive.google.com/drive/folders/1fzHLtAWJ9jVDVkPcUTJiBGGMqKFwhic3)
+
 A node next to the plant measures soil moisture and tank level and drives the watering valve. A hub measures air temperature and humidity, drives the pump and connects to CoreIOT. A PC gateway aggregates the data, records events and offers local control.
 
 ```
