@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_mac.h>
 #include <esp_now.h>
 #include "node_link.h"
 #include "packet.h"
@@ -43,7 +44,9 @@ static void onReceive(const esp_now_recv_info_t *info, const uint8_t *data, int 
 
 void nodeLinkBegin() {
   WiFi.setSleep(false);  // with power saving on, the hub misses ESP-NOW messages
-  Serial.println("hub MAC " + WiFi.macAddress());
+  uint8_t mac[6];
+  esp_read_mac(mac, ESP_MAC_WIFI_STA);  // WiFi.macAddress() printed all zeros here
+  Serial.printf("hub MAC " MACSTR "\n", MAC2STR(mac));
   if (esp_now_init() != ESP_OK) {
     Serial.println("ESP-NOW init failed");
     return;
