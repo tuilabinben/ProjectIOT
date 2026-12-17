@@ -8,7 +8,6 @@
 #include "node_link.h"
 #include "web.h"
 #include "page.h"
-#include "logo.h"
 #include "secrets.h"  // AP_PASS; the router is chosen on the page, never written in the code
 
 #define AP_SSID "SmartGarden"
@@ -174,7 +173,6 @@ void webBegin() {
   connectWifi();
 
   server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", PAGE); });
-  server.on("/logo.png", HTTP_GET, [] { server.send_P(200, "image/png", (PGM_P)LOGO_PNG, sizeof LOGO_PNG); });
   server.on("/data", HTTP_GET, sendData);
   server.on("/set", HTTP_POST, handleSet);
   server.on("/scan", HTTP_GET, handleScan);

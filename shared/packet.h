@@ -1,4 +1,4 @@
-// The ESP-NOW messages between the node and the hub
+
 #pragma once
 #include <stdint.h>
 

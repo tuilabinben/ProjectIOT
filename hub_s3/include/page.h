@@ -1,11 +1,10 @@
-// The hub's web page. Layout follows the lab 4 dashboard: logo, blue card, pill buttons, Wi-Fi settings view
+// The hub's web page. Layout follows the lab 4 dashboard: blue card, pill buttons, Wi-Fi settings view
 #pragma once
 static const char PAGE[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SmartGarden</title>
 <style>
 body{font-family:"Segoe UI",Arial,sans-serif;background:#f2f3f5;margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
-.logo{width:200px;margin:16px 0;padding:10px 15px;border-radius:20px;background:#fff;box-shadow:0 4px 10px rgba(0,0,0,.15)}
 .card{background:linear-gradient(135deg,#1c5fc4,#2a7dec);color:#fff;width:92%;max-width:400px;box-sizing:border-box;padding:22px;border-radius:20px;box-shadow:0 4px 25px rgba(0,0,0,.15);margin-bottom:16px}
 h1{font-size:1.5em;margin:0 0 16px}
 .stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
@@ -19,7 +18,6 @@ label{display:block;text-align:left;margin-bottom:4px}
 a{color:#fff}
 [hidden]{display:none!important}
 </style>
-<img class="logo" src="/logo.png" alt="CoreIOT">
 
 <div class="card" id="home">
   <h1>&#127793; SmartGarden</h1>

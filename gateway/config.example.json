@@ -1,0 +1,7 @@
+{
+  "hub_url": "http://192.168.1.50",
+  "token": "PASTE_THE_GATEWAY_ACCESS_TOKEN_HERE",
+  "host": "app.coreiot.io",
+  "port": 1883,
+  "ui_port": 8080
+}

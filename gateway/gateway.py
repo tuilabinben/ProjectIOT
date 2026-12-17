@@ -300,7 +300,6 @@ PAGE = """<!doctype html>
 *{box-sizing:border-box}
 body{margin:0;background:#f4f5f7;color:var(--ink);font:14px/1.45 "Segoe UI",system-ui,sans-serif}
 header{display:flex;flex-wrap:wrap;align-items:center;gap:16px;padding:12px 24px;background:#fff;border-bottom:3px solid var(--brand)}
-header img{width:36px;height:36px;object-fit:cover;object-position:left}  /* square icon only, the wordmark is cut off */
 h1{font-size:18px;margin:0}header p,small,.muted{margin:0;color:var(--muted);font-size:12px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
 .chip{display:flex;align-items:center;gap:6px;padding:4px 12px;border:1px solid var(--line);border-radius:99px;font-size:12px}
@@ -328,7 +327,6 @@ footer{padding:0 20px 20px;text-align:center}
 @media(max-width:720px){main{grid-template-columns:1fr;padding:12px}.chips{margin-left:0}}
 </style>
 <header>
-  <img src="/logo.png" alt="CoreIOT">
   <div><h1>SmartGarden Gateway</h1><p>Local monitoring and control</p></div>
   <div class="chips" role="status">
     <span class="chip" id="hub"><i></i><span>Hub</span></span>
@@ -439,8 +437,6 @@ def make_server(gateway, port):
                 self.reply(200, "application/json", json.dumps(gateway.state()).encode())
             elif self.path == "/":
                 self.reply(200, "text/html", PAGE.encode())
-            elif self.path == "/logo.png" and (HERE / "logo.png").exists():
-                self.reply(200, "image/png", (HERE / "logo.png").read_bytes())
             else:
                 self.reply(404)
 
